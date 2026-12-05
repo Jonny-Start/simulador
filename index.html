@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Simulador de riesgos VR</title>
+<title>Simulador DROPS VR</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
 <style>
-/* VOICE: técnico y directo, como una inducción de SST
-   IDEA: la ficha de inspección que se lleva en la mano dentro de la bodega
-   PICTURE: la escena 3D a pantalla completa; la ficha flota encima
+/* VOICE: técnico y directo, como una charla de seguridad antes de la tarea
+   IDEA: la ficha de inspección DROPS que se lleva en la mano dentro de la planta
+   PICTURE: la planta 3D a pantalla completa; la ficha flota encima
    COLOUR/TYPE: amarillo seguridad, negro carbón, rojo señal; Archivo ancho
    LAYOUT: escena completa, ficha arriba a la izquierda, plegable */
 :root{color-scheme:dark;--y:#ffc400;--r:#e4002b;--k:#111214;--w:#f4f4f2;--g:#9a9c98}
@@ -39,6 +39,33 @@ AFRAME.registerComponent('face-cam',{
   init(){this.v=new THREE.Vector3()},
   tick(){const c=this.el.sceneEl.camera;if(!c)return;c.getWorldPosition(this.v);this.el.object3D.lookAt(this.v)}
 });
+/* Joystick izquierdo: caminar en la dirección de la mirada */
+AFRAME.registerComponent('stick-move',{
+  schema:{speed:{default:1.5}},
+  init(){this.x=0;this.y=0;this.f=new THREE.Vector3();this.r=new THREE.Vector3();
+    this.el.addEventListener('thumbstickmoved',e=>{this.x=e.detail.x;this.y=e.detail.y})},
+  tick(t,dt){
+    if(!dt||window.MOVE_LOCK)return;
+    const x=Math.abs(this.x)>.15?this.x:0,y=Math.abs(this.y)>.15?this.y:0;if(!x&&!y)return;
+    const cam=this.el.sceneEl.camera;if(!cam)return;
+    cam.getWorldDirection(this.f);this.f.y=0;if(this.f.lengthSq()<1e-4)return;this.f.normalize();this.r.set(-this.f.z,0,this.f.x);
+    const rig=document.getElementById('rig').object3D,s=this.data.speed*Math.min(dt,50)/1000;
+    rig.position.addScaledVector(this.f,-y*s).addScaledVector(this.r,x*s);
+    rig.position.x=THREE.MathUtils.clamp(rig.position.x,-8.3,8.3);rig.position.z=THREE.MathUtils.clamp(rig.position.z,-8.3,8.3);
+  }
+});
+/* Joystick derecho: giro por pasos de 30°, alrededor de la cabeza */
+AFRAME.registerComponent('snap-turn',{
+  schema:{deg:{default:30}},
+  init(){this.ready=true;this.a=new THREE.Vector3();this.b=new THREE.Vector3();
+    this.el.addEventListener('thumbstickmoved',e=>{
+      const x=e.detail.x;if(Math.abs(x)<.3){this.ready=true;return}
+      if(!this.ready||Math.abs(x)<.75)return;this.ready=false;
+      const rig=document.getElementById('rig').object3D,cam=this.el.sceneEl.camera;if(!cam)return;
+      cam.getWorldPosition(this.a);rig.rotation.y+=(x>0?-1:1)*this.data.deg*Math.PI/180;rig.updateMatrixWorld(true);
+      cam.getWorldPosition(this.b);rig.position.x+=this.a.x-this.b.x;rig.position.z+=this.a.z-this.b.z;
+    })}
+});
 window.CF=F;
 }
 </script>
@@ -64,7 +91,7 @@ window.CF=F;
 .note{font-size:13px;color:var(--g)}
 </style>
 <div id="hud">
-  <div class="hd"><h1>Inspección de riesgos · Bodega</h1><button class="b" id="min" aria-label="Minimizar ficha">–</button></div>
+  <div class="hd"><h1>Inspección DROPS · Objetos caídos</h1><button class="b" id="min" aria-label="Minimizar ficha">–</button></div>
   <div class="bd">
     <p class="sc"><b id="sc">0/5</b>peligros hallados · <span id="er">0</span><span id="erl"> errores</span></p>
     <p id="hint">Arrastra para mirar, usa W A S D para caminar y haz clic en los marcadores amarillos.</p>
@@ -80,20 +107,20 @@ window.CF=F;
     </div>
     <textarea id="out" readonly hidden aria-label="Posiciones de los marcadores"></textarea>
     <button class="b ghost" id="reset">Reiniciar curso</button>
-    <p class="note">Escena y casos de ejemplo. Para entrar en modo VR en la Quest 2, abre esta página desde una dirección HTTPS propia y usa el botón de gafas abajo a la derecha.</p>
+    <p class="note">Casos basados en el manual DROPS Reliable Securing (Rev. 4). Escena de ejemplo. En la Quest 2: joystick izquierdo para caminar, derecho para girar y gatillo para seleccionar.</p>
   </div>
 </div>
 
 <video id="vid" loop playsinline webkit-playsinline crossorigin="anonymous" style="display:none"></video>
 
 <a-scene id="scene" cursor="rayOrigin: mouse" raycaster="objects: .clickable; far: 40" renderer="antialias: true" loading-screen="dotsColor: #ffc400; backgroundColor: #111214">
-  <a-entity id="rig" position="0 0 3">
+  <a-entity id="rig" position="0 0 4">
     <a-entity id="cam" camera look-controls="pointerLockEnabled: false" wasd-controls="acceleration: 22" position="0 1.6 0">
       <a-sphere id="flash" radius="0.3" material="shader: flat; color: #e4002b; opacity: 0; transparent: true; side: back; depthTest: false"></a-sphere>
       <a-entity id="status" cpanel="w: .5; h: .08; px: 512; top: true" position="0 -0.36 -0.9" visible="false"></a-entity>
     </a-entity>
-    <a-entity id="hl" laser-controls="hand: left; model: false" raycaster="objects: .clickable; far: 40; lineColor: #ffc400"></a-entity>
-    <a-entity id="hr" laser-controls="hand: right; model: false" raycaster="objects: .clickable; far: 40; lineColor: #ffc400"></a-entity>
+    <a-entity id="hl" laser-controls="hand: left; model: false" raycaster="objects: .clickable; far: 40; lineColor: #ffc400" stick-move></a-entity>
+    <a-entity id="hr" laser-controls="hand: right; model: false" raycaster="objects: .clickable; far: 40; lineColor: #ffc400" snap-turn></a-entity>
   </a-entity>
 
   <a-entity id="world">
@@ -101,102 +128,129 @@ window.CF=F;
     <a-entity light="type: directional; intensity: .9; color: #fff8ea" position="3 6 4"></a-entity>
     <a-box width="18" height="6" depth="18" position="0 3 0" material="side: back; color: #c4c7c9; roughness: 1"></a-box>
     <a-plane rotation="-90 0 0" width="18" height="18" position="0 .005 0" material="color: #7a7f84; roughness: .9"></a-plane>
-    <a-plane rotation="-90 0 0" width=".12" height="13" position="-1.4 .01 -1.5" color="#ffc400"></a-plane>
-    <a-plane rotation="-90 0 0" width=".12" height="13" position="1.4 .01 -1.5" color="#ffc400"></a-plane>
+    <a-plane rotation="-90 0 0" width=".12" height="10" position="-1.4 .01 3" color="#ffc400"></a-plane>
+    <a-plane rotation="-90 0 0" width=".12" height="10" position="1.4 .01 3" color="#ffc400"></a-plane>
+    <a-plane rotation="-90 0 0" width=".12" height="12" position="4.1 .01 2" color="#ffc400"></a-plane>
+    <a-plane rotation="-90 0 0" width=".12" height="12" position="5.9 .01 2" color="#ffc400"></a-plane>
     <a-entity id="lamps"></a-entity>
-    <!-- 1. Escalera sobre derrame -->
-    <a-circle radius="1.1" rotation="-90 0 0" position="1.1 .012 -7.3" material="color: #2f5d86; opacity: .72; transparent: true; metalness: .8; roughness: .05"></a-circle>
-    <a-entity id="ladder" position="1 0 -7.75" rotation="-14 0 0"></a-entity>
-    <!-- 2. Cable pelado -->
-    <a-box width=".2" height=".3" depth=".05" position="3.6 .4 -8.97" color="#eeeeee"></a-box>
-    <a-cylinder radius=".025" height=".3" position="3.6 .2 -8.93" color="#1a1a1a"></a-cylinder>
-    <a-cylinder radius=".025" height="1.35" position="3.6 .03 -8.27" rotation="90 0 0" color="#1a1a1a"></a-cylinder>
-    <a-cylinder radius=".025" height="2.2" position="2.5 .03 -7.6" rotation="0 0 90" color="#1a1a1a"></a-cylinder>
-    <a-cylinder radius=".018" height=".14" position="1.35 .03 -7.6" rotation="0 0 90" material="color: #c87533; metalness: .8; roughness: .3"></a-cylinder>
-    <a-sphere radius=".05" position="1.28 .07 -7.6" material="shader: flat; color: #fff6a0" animation="property: scale; from: .3 .3 .3; to: 1.5 1.5 1.5; dir: alternate; loop: true; dur: 110"></a-sphere>
-    <a-entity light="type: point; color: #ffe58a; intensity: .8; distance: 2.5" position="1.3 .2 -7.6" animation="property: light.intensity; from: .1; to: 1.2; dir: alternate; loop: true; dur: 90"></a-entity>
-    <!-- 3. Estantería -->
-    <a-entity id="shelf" position="-5 0 -5"></a-entity>
-    <!-- 4. Plataforma sin baranda -->
-    <a-entity id="plat" position="5.5 0 -1"></a-entity>
-    <!-- 5. Extintor bloqueado -->
-    <a-cylinder radius=".13" height=".6" position="-8.8 .65 1.5" material="color: #d0021b; roughness: .4"></a-cylinder>
-    <a-cylinder radius=".04" height=".12" position="-8.8 1.0 1.5" color="#222"></a-cylinder>
-    <a-plane width=".38" height=".38" position="-8.99 1.6 1.5" rotation="0 90 0" color="#d0021b"></a-plane>
-    <a-box width="1" height=".12" depth="1.2" position="-8.1 .06 1.5" color="#a0784f"></a-box>
-    <a-box width=".7" height=".6" depth=".6" position="-8.15 .42 1.25" color="#b5835a"></a-box>
-    <a-box width=".6" height=".5" depth=".6" position="-8.1 .97 1.6" rotation="0 12 0" color="#a8764d"></a-box>
-    <a-box width=".6" height=".6" depth=".55" position="-8.05 .42 1.85" color="#c39469"></a-box>
+    <a-entity id="plat"></a-entity>
+    <!-- Caso 1: herramienta suelta en la baranda -->
+    <a-entity id="g-tool" position="-1.2 4.15 -3.55" rotation="0 20 0">
+      <a-box width=".3" height=".035" depth=".06" color="#9aa3ab" material="metalness: .7; roughness: .35"></a-box>
+      <a-cylinder radius=".05" height=".035" position=".17 0 0" color="#9aa3ab"></a-cylinder>
+    </a-entity>
+    <a-entity id="fix-tool" visible="false"></a-entity>
+    <!-- Caso 2: pernos sueltos y rodapié faltante -->
+    <a-entity id="g-bolts" position=".3 3.03 -3.6">
+      <a-cylinder radius=".025" height=".14" rotation="0 0 90" color="#8c8f91"></a-cylinder>
+      <a-cylinder radius=".03" height=".03" position=".25 .0 .06" color="#8c8f91"></a-cylinder>
+      <a-cylinder radius=".025" height=".12" position=".45 0 -.05" rotation="90 30 0" color="#8c8f91"></a-cylinder>
+    </a-entity>
+    <a-box id="fix-toe" width="2" height=".12" depth=".02" position=".4 3.06 -3.52" color="#ffc400" visible="false"></a-box>
+    <!-- Caso 3: luminaria colgando de un lado -->
+    <a-cylinder radius=".01" height=".95" position="-.7 5.53 -.5" color="#888"></a-cylinder>
+    <a-cylinder id="chain-stub" radius=".01" height=".3" position=".7 5.85 -.5" color="#888"></a-cylinder>
+    <a-entity id="g-lamp" position="0 5.05 -.5" rotation="0 0 -12">
+      <a-box width="1.4" height=".1" depth=".24" color="#e9ecef"></a-box>
+      <a-box width="1.3" height=".02" depth=".18" position="0 -.06 0" material="shader: flat; color: #fffdf0"></a-box>
+      <a-box width=".06" height=".08" depth=".06" position=".66 .08 0" material="color: #8a5a2b; roughness: 1"></a-box>
+    </a-entity>
+    <a-entity id="fix-lamp" visible="false">
+      <a-cylinder radius=".01" height=".95" position=".7 5.53 -.5" color="#888"></a-cylinder>
+      <a-cylinder radius=".012" height=".95" position=".58 5.53 -.5" color="#d6dbe0"></a-cylinder>
+    </a-entity>
+    <!-- Casos 4 y 5: polipasto con carga suspendida -->
+    <a-box width="6" height=".3" depth=".2" position="5.5 5.6 1" color="#3b4249"></a-box>
+    <a-box width=".4" height=".3" depth=".3" position="5 5.3 1" color="#3b4249"></a-box>
+    <a-box width=".35" height=".45" depth=".3" position="5 4.95 1" color="#ffc400"></a-box>
+    <a-cylinder radius=".015" height="1.35" position="5 4.05 1" color="#555"></a-cylinder>
+    <a-torus radius=".08" radius-tubular=".02" arc="250" position="5 3.3 1" rotation="0 0 -35" color="#444"></a-torus>
+    <a-torus id="shackle" radius=".07" radius-tubular=".018" arc="270" position="5 3.12 1" rotation="0 90 135" color="#c0392b"></a-torus>
+    <a-entity id="fix-pin" visible="false">
+      <a-cylinder radius=".03" height=".05" position="5 3.06 1.08" rotation="90 0 0" color="#d6dbe0"></a-cylinder>
+    </a-entity>
+    <a-entity id="g-load" position="5 2.4 1">
+      <a-box width="1.2" height=".9" depth=".9" color="#5b6770" material="metalness: .4; roughness: .6"></a-box>
+      <a-box width="1.22" height=".12" depth=".92" position="0 .3 0" color="#ffc400"></a-box>
+    </a-entity>
+    <a-entity id="fix-zone" visible="false"></a-entity>
   </a-entity>
 
   <a-entity id="markers"></a-entity>
 
   <a-entity id="panel" visible="false">
-    <a-entity id="pbody" cpanel="w: 1.1; h: .62; top: true"></a-entity>
-    <a-entity id="b0" cpanel="w: 1.1; h: .2; top: true" position="0 -.45 0" visible="false"></a-entity>
-    <a-entity id="b1" cpanel="w: 1.1; h: .2; top: true" position="0 -.69 0" visible="false"></a-entity>
-    <a-entity id="bn" cpanel="w: .6; h: .16; px: 560; top: true" position="0 -.43 0" visible="false"></a-entity>
+    <a-entity id="pbody" cpanel="w: 1.1; h: .72; top: true"></a-entity>
+    <a-entity id="b0" cpanel="w: 1.1; h: .2; top: true" position="0 -.5 0" visible="false"></a-entity>
+    <a-entity id="b1" cpanel="w: 1.1; h: .2; top: true" position="0 -.74 0" visible="false"></a-entity>
+    <a-entity id="bn" cpanel="w: .6; h: .16; px: 560; top: true" position="0 -.48 0" visible="false"></a-entity>
   </a-entity>
 </a-scene>
 
 <script>
 {
-const $=id=>document.getElementById(id), F=window.CF;
+const $=id=>document.getElementById(id), F=window.CF, G=9.81;
+const nf=(n,d=1)=>n.toLocaleString('es-CO',{maximumFractionDigits:d});
 const H=[
- {id:'escalera',p:[1,1.3,-7],r:'LOCATIVO · CAÍDA',t:'Escalera sobre piso mojado',
-  s:'Una escalera de mano está apoyada sobre un charco junto a la pared.',
-  q:'Te piden subir a revisar una lámpara. ¿Qué haces?',
-  o:['Subir con cuidado mientras un compañero sostiene la escalera.','Parar, señalizar y limpiar el derrame, y apoyar la escalera en piso seco y firme.'],c:1,
-  w:['Sostenerla no evita que la base se deslice: el piso mojado sigue ahí y ahora hay dos personas expuestas.','Primero se elimina la condición insegura; la señal protege a otros mientras se limpia.'],
-  k:'la base se desliza y caes desde la escalera.'},
- {id:'cable',p:[2.2,.45,-7.3],r:'ELÉCTRICO',t:'Cable pelado dentro del charco',
-  s:'Una extensión con el aislamiento roto toca el líquido derramado y saca chispas.',
-  q:'¿Cuál es la acción correcta?',
-  o:['Desenergizar en el tablero, bloquear y etiquetar, y reportarlo antes de acercarte.','Desconectarlo jalando el cable y cubrir la parte pelada con cinta aislante.'],c:0,
-  w:['Cortar la fuente y bloquearla evita que alguien la vuelva a energizar mientras el líquido conduce.','Acercarte al líquido energizado te expone a una descarga, y la cinta no es una reparación segura.'],
-  k:'descarga eléctrica al pisar el líquido energizado.'},
- {id:'estanteria',p:[-5,3.7,-4.4],r:'MECÁNICO · CAÍDA DE OBJETOS',t:'Estantería sobrecargada',
-  s:'Hay cajas apiladas por encima del último nivel y algunas sobresalen del borde.',
-  q:'Tienes que pasar por ese pasillo. ¿Qué haces?',
-  o:['Pasar rápido con el casco puesto.','Restringir el paso, bajar la carga al límite de la estantería y reportar para verificar su anclaje.'],c:1,
-  w:['El casco reduce la lesión pero no evita que la carga caiga: es el último control, no el primero.','Se actúa sobre la fuente: menos carga y una estantería anclada.'],
-  k:'una caja cae desde más de 3 m de altura.'},
- {id:'plataforma',p:[5.5,3.1,1.6],r:'TRABAJO EN ALTURAS',t:'Borde abierto sin baranda',
-  s:'La plataforma elevada (unos 2,4 m) no tiene baranda al frente y hay herramientas sueltas cerca del borde.',
-  q:'Debes trabajar cerca del borde. ¿Qué necesitas?',
-  o:['Trabajar de rodillas y mantenerte lejos del filo.','Baranda en el borde o, si no se puede, arnés conectado a un anclaje certificado y permiso de trabajo en alturas.'],c:1,
-  w:['Mantener distancia depende de no distraerte; nada detiene la caída si resbalas.','La protección colectiva va primero; el arnés solo sirve con un anclaje adecuado y un permiso aprobado.'],
-  k:'caída de 2,4 m al piso de concreto.'},
- {id:'extintor',p:[-8.3,1.55,1.5],r:'EMERGENCIAS',t:'Extintor bloqueado',
-  s:'Una estiba y varias cajas tapan el extintor y su señal.',
-  q:'¿Qué haces?',
-  o:['Despejar el acceso y dejar el área demarcada libre.','Dejarlo así: en una emergencia alguien moverá las cajas.'],c:0,
-  w:['En un conato de incendio los segundos cuentan: el extintor debe verse y alcanzarse sin obstáculos.','Mover cajas durante un incendio cuesta tiempo que no tienes y puede bloquear la salida.'],
-  k:'no llegas al extintor a tiempo en un conato de incendio.'}
+ {id:'herramienta',p:[-1.2,4.6,-3.4],r:'TRABAJO EN ALTURA · HERRAMIENTAS',t:'Llave suelta sobre la baranda',
+  s:'Un técnico en la plataforma dejó una llave de 1,2 kg apoyada en la baranda, sin cuerda de seguridad. Debajo pasa personal.',
+  q:'¿Cómo debe manejar sus herramientas en altura?',
+  o:['Guardarla en el bolsillo del overol cuando no la esté usando.','Amarrarla con una cuerda de seguridad certificada y usar una bolsa de herramientas con bucles internos.'],c:1,
+  w:['Un bolsillo no es un punto de amarre: la herramienta se sale al agacharse o al moverse.','Toda herramienta en altura va asegurada al transportarla, usarla y guardarla. Las de más de 2 kg se amarran a la estructura, no al cuerpo.'],
+  n:'Una llave de 1,2 kg',m:1.2,fh:4.1,push:.3,drop:['g-tool']},
+ {id:'rodapie',p:[.3,3.45,-3.2],r:'BARRERAS · RODAPIÉS',t:'Pernos sueltos junto a un borde sin rodapié',
+  s:'Al borde de la plataforma quedaron pernos y tuercas de un trabajo anterior, y en ese tramo falta el rodapié.',
+  q:'¿Qué corresponde hacer?',
+  o:['Recoger los elementos sueltos y reinstalar el rodapié (mínimo 100 mm de alto, sin huecos de más de 10 mm).','Empujar los pernos con el pie hacia el centro de la plataforma y seguir trabajando.'],c:0,
+  w:['Se atacan las dos causas: no quedan objetos sueltos y el borde deja de ser una salida.','Siguen sueltos en altura: una vibración o el pie de otra persona los devuelve al borde, que sigue abierto.'],
+  n:'Un perno de 0,3 kg',m:.3,fh:3,push:.3,drop:['g-bolts']},
+ {id:'luminaria',p:[.95,4.65,-.4],r:'EQUIPO ELÉCTRICO EN ALTURA',t:'Luminaria colgando de un solo lado',
+  s:'Una lámpara sobre el pasillo cuelga inclinada: el soporte de un extremo está corroído y no tiene cable de seguridad.',
+  q:'Mantenimiento propone dos arreglos. ¿Cuál es el correcto?',
+  o:['Fijar el soporte con doble tuerca para que no se vuelva a aflojar.','Aislar el pasillo, cambiar el soporte por uno con retención secundaria e instalar un cable de seguridad.'],c:1,
+  w:['La doble tuerca no es un método confiable de retención, y sin cable de seguridad nada detiene la lámpara si el soporte vuelve a fallar.','Sobre zonas de paso, una luminaria alimentada por un solo lado lleva cable de seguridad en el extremo opuesto, además de retención secundaria en sus tornillos.'],
+  n:'Una luminaria de 8 kg',m:8,fh:5,drop:['g-lamp']},
+ {id:'carga',p:[6.05,2.45,1.7],r:'IZAJE · ZONAS',t:'Carga suspendida sobre el paso',
+  s:'Un polipasto sostiene una caja metálica sobre el pasillo y un trabajador camina debajo. No hay barricada ni señales.',
+  q:'¿Qué debes hacer?',
+  o:['Pasar rápido por debajo, mirando hacia arriba y con el casco puesto.','Detener el paso y demarcar una zona de prohibición de entrada mientras la carga esté suspendida.'],c:1,
+  w:['El EPP ofrece protección limitada contra objetos caídos y no sirve contra una carga de este peso: nunca se pasa bajo una carga suspendida.','Mientras el peligro está activo nadie entra; las barricadas y la señalización lo hacen evidente para todos.'],
+  n:'Una carga de 400 kg',m:400,fh:1.95,drop:['g-load']},
+ {id:'grillete',p:[5,3.65,1.25],r:'IZAJE · GRILLETES',t:'Grillete asegurado con pasador tipo R',
+  s:'El grillete que une la carga con el gancho tiene el perno asegurado solo con un pasador tipo R.',
+  q:'¿Cómo se debe asegurar?',
+  o:['Cambiarlo por un grillete de 4 elementos: arco, perno, tuerca y chaveta partida de acero inoxidable.','Dejarlo así y reforzar el pasador con alambre o cinta de amarre.'],c:0,
+  w:['Son dos barreras: la tuerca fija el perno y la chaveta partida impide que la tuerca se suelte.','Usar alambre, varilla de soldadura o cintas en lugar de chavetas es una práctica desaconsejada: se rompen o se sueltan con la vibración.'],
+  n:'Una carga de 400 kg',m:400,fh:1.95,drop:['g-load']}
 ];
 const S={found:new Set(),err:0,cur:null,ok:false,state:'intro',mode:'3d',place:false,pi:0,url:null};
 
-/* ---------- construcción de la bodega ---------- */
+/* ---------- construcción de la planta ---------- */
 function box(p,w,h,d,pos,col,rot){const b=document.createElement('a-box');b.setAttribute('width',w);b.setAttribute('height',h);b.setAttribute('depth',d);b.setAttribute('position',pos.join(' '));b.setAttribute('material',`color: ${col}; roughness: .8`);if(rot)b.setAttribute('rotation',rot.join(' '));p.appendChild(b);return b}
-const CB=['#b5835a','#a8764d','#c39469'];
-[-5,0,5].forEach(z=>[-4,0,4].forEach(x=>{const l=box($('lamps'),.25,.06,1.8,[x,5.95,z],'#fff');l.setAttribute('material','shader: flat; color: #fffdf2')}));
-const lad=$('ladder');
-[-.27,.27].forEach(x=>box(lad,.06,3.1,.06,[x,1.55,0],'#b9c2c9'));
-for(let i=0;i<9;i++)box(lad,.54,.04,.05,[0,.3+i*.32,0],'#b9c2c9');
-const sh=$('shelf');
-[[-1.5,-.45],[-1.5,.45],[1.5,-.45],[1.5,.45]].forEach(([x,z])=>box(sh,.08,3,.08,[x,1.5,z],'#e8590c'));
-[.25,1.05,1.85,2.65].forEach(y=>{box(sh,3.08,.08,.08,[0,y,-.45],'#e8590c');box(sh,3.08,.08,.08,[0,y,.45],'#e8590c');box(sh,3,.03,.9,[0,y+.04,0],'#8a9096')});
-[.25,1.05,1.85].forEach((y,j)=>[[-1,.55],[-.2,.6],[.75,.5]].forEach(([x,s],i)=>box(sh,s,s*.8,s*.9,[x,y+.07+s*.4,0],CB[(i+j)%3])));
-for(let k=0;k<3;k++)[-1,-.3,.4,1.05].forEach((x,i)=>box(sh,.6,.45,.7,[x+(k%2)*.08,2.92+k*.46,(k===2&&i===1)?.25:0],CB[(i+k)%3],k===2&&i===3?[0,0,-16]:null));
-box(sh,.55,.42,.6,[1.62,4.22,.1],CB[1],[0,8,-24]);
-const pf=$('plat');
-box(pf,4,.2,5,[0,2.4,0],'#59636e');
-[[-1.9,-2.4],[1.9,-2.4],[-1.9,2.4],[1.9,2.4]].forEach(([x,z])=>box(pf,.15,2.3,.15,[x,1.15,z],'#3b4249'));
-[-2.4,-1.2,0,1.2,2.4].forEach(z=>box(pf,.05,1.05,.05,[1.95,3.02,z],'#ffc400'));
-[3,3.5].forEach(y=>box(pf,.05,.05,4.85,[1.95,y,0],'#ffc400'));
-for(let i=0;i<8;i++)box(pf,1,.08,.32,[0,.15+i*.3,-5.1+i*.33],'#6b747d');
-box(pf,.45,.25,.22,[-1.2,2.63,2.25],'#c0392b');
-box(pf,.9,.06,.06,[.3,2.53,2.35],'#9aa3ab',[0,25,0]);
+function cyl(p,r,h,pos,col,rot){const c=document.createElement('a-cylinder');c.setAttribute('radius',r);c.setAttribute('height',h);c.setAttribute('position',pos.join(' '));c.setAttribute('color',col);if(rot)c.setAttribute('rotation',rot.join(' '));p.appendChild(c);return c}
+function link(p,a,b,r,col){const A=new THREE.Vector3(...a),B=new THREE.Vector3(...b),d=B.clone().sub(A),L=d.length(),m=A.clone().add(B).multiplyScalar(.5),e=new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize())),D=THREE.MathUtils.radToDeg;return cyl(p,r,L,[m.x,m.y,m.z],col,[D(e.x),D(e.y),D(e.z)])}
+function worker(p,id,pos,ry){const g=document.createElement('a-entity');g.id=id;g.setAttribute('position',pos.join(' '));g.setAttribute('rotation',`0 ${ry} 0`);
+  [-.1,.1].forEach(x=>cyl(g,.08,.85,[x,.43,0],'#2c3e66'));cyl(g,.2,.65,[0,1.18,0],'#ff7a00');
+  [-.27,.27].forEach(x=>cyl(g,.06,.6,[x,1.15,0],'#ff7a00',[0,0,x<0?-8:8]));
+  const h=document.createElement('a-sphere');h.setAttribute('radius',.12);h.setAttribute('position','0 1.62 0');h.setAttribute('color','#d9a07a');g.appendChild(h);
+  const hm=document.createElement('a-sphere');hm.setAttribute('radius',.14);hm.setAttribute('theta-length',90);hm.setAttribute('position','0 1.65 0');hm.setAttribute('color','#ffd000');g.appendChild(hm);
+  p.appendChild(g);return g}
+[-6,3].forEach(z=>[-4,0,4].forEach(x=>{const l=box($('lamps'),.25,.06,1.8,[x,5.95,z],'#fff');l.setAttribute('material','shader: flat; color: #fffdf2')}));
+const pf=$('plat'),W=$('world');
+box(pf,7,.2,3,[0,2.9,-5],'#59636e');
+[[-3.4,-3.6],[3.4,-3.6],[-3.4,-6.4],[3.4,-6.4]].forEach(([x,z])=>box(pf,.18,2.8,.18,[x,1.4,z],'#3b4249'));
+[-3.4,-2.04,-.68,.68,2.04,3.4].forEach(x=>box(pf,.05,1.1,.05,[x,3.55,-3.55],'#ffc400'));
+[3.55,4.1].forEach(y=>box(pf,6.85,.05,.05,[0,y,-3.55],'#ffc400'));
+[3.55,4.1].forEach(y=>box(pf,.05,.05,2.9,[-3.45,y,-5],'#ffc400'));
+box(pf,2.9,.12,.02,[-2.05,3.06,-3.52],'#ffc400');box(pf,2.1,.12,.02,[2.45,3.06,-3.52],'#ffc400');
+for(let i=0;i<10;i++)box(pf,.3,.06,1,[6.4-i*.28,.15+i*.3,-5],'#6b747d');
+box(pf,.5,.35,.3,[-2.6,3.18,-5.6],'#c0392b');
+worker(W,'w1',[-1.8,3,-4.3],15);
+worker(W,'w2',[5.6,0,1.5],-100);
+link($('fix-tool'),[-1.2,4.13,-3.55],[-1.72,4.02,-4.12],.008,'#ffc400');
+const gl=$('g-load');[[.5,.35],[-.5,.35],[.5,-.35],[-.5,-.35]].forEach(([x,z])=>link(gl,[0,.68,0],[x,.45,z],.014,'#2f6fd6'));
+const fz=$('fix-zone'),C=[[3.7,-.3],[6.3,-.3],[6.3,2.3],[3.7,2.3]];
+C.forEach(([x,z])=>cyl(fz,.05,1,[x,.5,z],'#e4002b'));
+C.forEach(([x,z],i)=>{const[n,m]=C[(i+1)%4];link(fz,[x,.9,z],[n,.9,m],.02,'#ffffff');link(fz,[x,.6,z],[n,.6,m],.02,'#e4002b')});
 
 /* ---------- dibujo en lienzos ---------- */
 function lines(x,t,maxW){const out=[];let l='';for(const w of t.split(' ')){const s=l?l+' '+w:w;if(x.measureText(s).width>maxW&&l){out.push(l);l=w}else l=s}if(l)out.push(l);return out}
@@ -204,14 +258,14 @@ function body(k,kc,t,txt){$('pbody').components.cpanel.draw((x,W,Hh)=>{
   x.clearRect(0,0,W,Hh);x.fillStyle='rgba(17,18,20,.95)';x.beginPath();x.roundRect(0,0,W,Hh,26);x.fill();
   x.font='700 24px '+F;const kw=x.measureText(k).width;x.fillStyle=kc;x.beginPath();x.roundRect(48,40,kw+36,44,22);x.fill();
   x.fillStyle='#111214';x.textBaseline='middle';x.fillText(k,66,63);x.textBaseline='alphabetic';
-  x.fillStyle='#fff';x.font='700 44px '+F;let y=148;for(const s of lines(x,t,W-96)){x.fillText(s,48,y);y+=52}
-  y+=12;x.fillStyle='#d6d7d3';x.font='400 30px '+F;
-  for(const p of txt.split('\n')){if(!p){y+=14;continue}for(const s of lines(x,p,W-96)){x.fillText(s,48,y);y+=40}}
+  x.fillStyle='#fff';x.font='700 42px '+F;let y=146;for(const s of lines(x,t,W-96)){x.fillText(s,48,y);y+=50}
+  y+=10;x.fillStyle='#d6d7d3';x.font='400 29px '+F;
+  for(const p of txt.split('\n')){if(!p){y+=12;continue}for(const s of lines(x,p,W-96)){x.fillText(s,48,y);y+=38}}
 })}
 function btn(el,label,hov){el.dataset.l=label;el.components.cpanel.draw((x,W,Hh)=>{
   x.clearRect(0,0,W,Hh);x.fillStyle=hov?'#ffffff':'#ffc400';x.beginPath();x.roundRect(4,4,W-8,Hh-8,22);x.fill();
-  x.fillStyle='#111214';x.font='600 30px '+F;x.textBaseline='middle';
-  const L=lines(x,label,W-80),lh=38,y0=Hh/2-(L.length-1)*lh/2;L.forEach((s,i)=>x.fillText(s,40,y0+i*lh));
+  x.fillStyle='#111214';x.font='600 29px '+F;x.textBaseline='middle';
+  const L=lines(x,label,W-80),lh=36,y0=Hh/2-(L.length-1)*lh/2;L.forEach((s,i)=>x.fillText(s,40,y0+i*lh));
 })}
 function tri(x,W,i){x.beginPath();x.moveTo(W/2,W*.06+i*1.7);x.lineTo(W*.96-i*1.4,W*.9-i*.7);x.lineTo(W*.04+i*1.4,W*.9-i*.7);x.closePath();x.fill()}
 function sign(el,done){el.components.cpanel.draw((x,W,Hh)=>{
@@ -220,20 +274,43 @@ function sign(el,done){el.components.cpanel.draw((x,W,Hh)=>{
   else{x.fillStyle='#111214';tri(x,W,0);x.fillStyle='#ffc400';tri(x,W,W*.07);x.fillStyle='#111214';x.font=`900 ${W*.46}px ${F}`;x.textAlign='center';x.fillText('!',W/2,Hh*.8);x.textAlign='left'}
 })}
 
-/* ---------- utilidades de escena ---------- */
+/* ---------- utilidades ---------- */
 function vis(el,on){el.setAttribute('visible',on);el.classList.toggle('clickable',on)}
+function show(id,on){$(id).setAttribute('visible',on)}
 function placeInFront(el,dist){
   const cam=$('cam').getObject3D('camera'),p=new THREE.Vector3(),d=new THREE.Vector3();
   cam.getWorldPosition(p);cam.getWorldDirection(d);d.y=0;if(d.lengthSq()<1e-4)d.set(0,0,-1);d.normalize();
-  const o=el.object3D;o.position.copy(p).addScaledVector(d,dist);o.position.y=p.y+.05;o.lookAt(p.x,o.position.y,p.z);
+  const o=el.object3D;o.position.copy(p).addScaledVector(d,dist);o.position.y=p.y+.08;o.lookAt(p.x,o.position.y,p.z);
 }
 function openPanel(){$('panel').setAttribute('visible',true);placeInFront($('panel'),1.5)}
 function closePanel(){$('panel').setAttribute('visible',false);['b0','b1','bn'].forEach(id=>vis($(id),false))}
 function showQ(q){vis($('b0'),q);vis($('b1'),q);vis($('bn'),!q)}
 let ac;
-function tone(type,f1,f2,starts,vol){try{ac=ac||new AudioContext();ac.resume();const t=ac.currentTime;starts.forEach(s=>{const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f1,t+s);o.frequency.linearRampToValueAtTime(f2,t+s+.18);g.gain.setValueAtTime(vol,t+s);g.gain.exponentialRampToValueAtTime(.001,t+s+.2);o.connect(g).connect(ac.destination);o.start(t+s);o.stop(t+s+.22)})}catch(e){}}
-function buzz(){for(const id of ['hl','hr']){try{const tc=$(id).components['tracked-controls'],gp=tc&&tc.controller&&tc.controller.gamepad,a=gp&&gp.hapticActuators&&gp.hapticActuators[0];if(a)a.pulse(1,350)}catch(e){}}}
+function audio(){ac=ac||new AudioContext();ac.resume();return ac}
+function tone(type,f1,f2,starts,vol){try{const a=audio(),t=a.currentTime;starts.forEach(s=>{const o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f1,t+s);o.frequency.linearRampToValueAtTime(f2,t+s+.18);g.gain.setValueAtTime(vol,t+s);g.gain.exponentialRampToValueAtTime(.001,t+s+.2);o.connect(g).connect(a.destination);o.start(t+s);o.stop(t+s+.22)})}catch(e){}}
+function thud(heavy){try{const a=audio(),t=a.currentTime,n=Math.floor(a.sampleRate*.5),b=a.createBuffer(1,n,a.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,heavy?2:5);
+  const s=a.createBufferSource(),f=a.createBiquadFilter(),g=a.createGain();s.buffer=b;f.type='lowpass';f.frequency.value=heavy?240:2600;g.gain.value=heavy?.9:.45;s.connect(f).connect(g).connect(a.destination);s.start(t);
+  const o=a.createOscillator(),og=a.createGain();o.frequency.setValueAtTime(heavy?70:1900,t);o.frequency.exponentialRampToValueAtTime(heavy?30:1500,t+.4);og.gain.setValueAtTime(heavy?.8:.12,t);og.gain.exponentialRampToValueAtTime(.001,t+(heavy?.45:.6));o.connect(og).connect(a.destination);o.start(t);o.stop(t+.65)}catch(e){}}
+function buzz(ms){for(const id of ['hl','hr']){try{const tc=$(id).components['tracked-controls'],gp=tc&&tc.controller&&tc.controller.gamepad,a=gp&&gp.hapticActuators&&gp.hapticActuators[0];if(a)a.pulse(1,ms)}catch(e){}}}
 function flash(col,op){const f=$('flash');f.setAttribute('material','color',col);f.removeAttribute('animation__f');f.setAttribute('animation__f',{property:'material.opacity',from:op,to:0,dur:900,easing:'easeOutQuad'})}
+const ft=h=>Math.sqrt(2*h.fh/G);
+const energy=h=>{const e=h.m*G*h.fh;return e>=1000?nf(e/1000)+' kJ':nf(e,0)+' J'};
+function fall(h,cb){
+  const t=ft(h)*1000,pd=h.push?180:0;
+  h.drop.forEach(id=>{const el=$(id),o=el.object3D;if(!el.dataset.p)el.dataset.p=JSON.stringify(o.position.toArray());
+    if(h.push)el.setAttribute('animation__push',{property:'object3D.position.z',to:o.position.z+h.push,dur:pd,easing:'linear'});
+    el.setAttribute('animation__fall',{property:'object3D.position.y',to:o.position.y-h.fh,dur:t,delay:pd,easing:'easeInQuad'})});
+  setTimeout(cb,pd+t);
+}
+function restore(h){h.drop.forEach(id=>{const el=$(id);el.removeAttribute('animation__push');el.removeAttribute('animation__fall');if(el.dataset.p){const p=JSON.parse(el.dataset.p);el.object3D.position.set(p[0],p[1],p[2])}})}
+const FX={
+  herramienta:on=>show('fix-tool',on),
+  rodapie:on=>{show('fix-toe',on);show('g-bolts',!on)},
+  luminaria:on=>{show('fix-lamp',on);show('chain-stub',!on);$('g-lamp').setAttribute('rotation',on?'0 0 0':'0 0 -12')},
+  carga:on=>{show('fix-zone',on);$('w2').setAttribute('position',on?'7.6 0 3.4':'5.6 0 1.5')},
+  grillete:on=>{$('shackle').setAttribute('color',on?'#1fa463':'#c0392b');show('fix-pin',on)}
+};
 
 /* ---------- flujo del curso ---------- */
 function ui(){
@@ -245,27 +322,28 @@ function ui(){
     :v?'Mira alrededor y selecciona los marcadores. Usa “Ubicar marcadores” para ponerlos sobre los peligros de tu video.'
     :'Arrastra para mirar, usa W A S D para caminar y haz clic en los marcadores amarillos.';
 }
-function intro(){S.state='intro';body('INDUCCIÓN SST','#ffc400','Inspección de la bodega',`Encuentra los ${H.length} peligros marcados en amarillo. Al seleccionar uno, decide cómo controlarlo: cada error dispara la alarma.\n\nEn la Quest: apunta con el control y presiona el gatillo.`);btn($('bn'),'Empezar');showQ(false);openPanel()}
+function intro(){S.state='intro';body('DROPS · OBJETOS CAÍDOS','#ffc400','Inspección de la planta',`Encuentra los ${H.length} peligros de objetos caídos marcados en amarillo. Un objeto cae por su propio peso (corrosión, mala fijación) o porque algo lo golpea o lo mueve.\nSi eliges mal, lo verás caer.\n\nQuest: joystick izquierdo para caminar, derecho para girar y gatillo para seleccionar.`);btn($('bn'),'Empezar');showQ(false);openPanel()}
 function ask(i){S.cur=i;S.state='q';const h=H[i];body(h.r,'#ffc400',h.t,h.s+'\n\n'+h.q);btn($('b0'),'A. '+h.o[0]);btn($('b1'),'B. '+h.o[1]);showQ(true);openPanel()}
 function answer(i){
-  const h=H[S.cur];S.ok=i===h.c;S.state='fb';
-  if(S.ok){S.found.add(S.cur);sign(h.el,true);h.el.removeAttribute('animation');h.el.object3D.scale.set(1,1,1);tone('sine',660,990,[0],.15);flash('#1fa463',.25);
-    body('CORRECTO','#3ddc84',h.t,h.w[i]);btn($('bn'),'Continuar')}
-  else{S.err++;tone('square',880,440,[0,.24,.48],.16);buzz();flash('#e4002b',.6);
-    body('PELIGRO','#ff5a6e','Consecuencia posible: '+h.k,'Por qué no: '+h.w[i]+'\n\nLo correcto: '+h.o[h.c]);btn($('bn'),'Intentarlo de nuevo')}
-  showQ(false);ui();
+  const h=H[S.cur];S.ok=i===h.c;
+  if(S.ok){S.state='fb';S.found.add(S.cur);FX[h.id](true);sign(h.el,true);h.el.removeAttribute('animation');h.el.object3D.scale.set(1,1,1);tone('sine',660,990,[0],.15);flash('#1fa463',.25);
+    body('CORRECTO','#3ddc84',h.t,h.w[i]);btn($('bn'),'Continuar');showQ(false);ui();return}
+  S.err++;S.state='falling';closePanel();ui();
+  const hit=()=>{thud(h.m>5);setTimeout(()=>tone('square',880,440,[0,.24,.48],.14),250);buzz(h.m>5?500:200);flash('#e4002b',.6);
+    setTimeout(()=>{S.state='fb';body('IMPACTO · '+energy(h),'#ff5a6e',`${h.n} cae ${nf(h.fh)} m en ${nf(ft(h))} s`,'Por qué no: '+h.w[i]+'\n\nLo correcto: '+h.o[h.c]);btn($('bn'),'Intentarlo de nuevo');showQ(false);openPanel()},900)};
+  if(S.mode==='3d')fall(h,hit);else hit();
 }
-function end(){S.state='end';body('CURSO COMPLETADO','#3ddc84','Inspección terminada',`Identificaste los ${H.length} peligros con ${S.err} error${S.err===1?'':'es'}.\n\n`+(S.err?'Repasa los casos en los que fallaste antes de la evaluación práctica.':'Sin errores: listo para la evaluación práctica.'));btn($('bn'),'Repetir');showQ(false);openPanel()}
-function reset(){S.found.clear();S.err=0;H.forEach(h=>{sign(h.el,false);pulse(h.el)});ui();intro()}
+function end(){S.state='end';body('CURSO COMPLETADO','#3ddc84','Inspección terminada',`Identificaste los ${H.length} peligros con ${S.err} error${S.err===1?'':'es'}.\n\nAntes de cada tarea: herramientas amarradas, nada suelto en altura, fijaciones con retención secundaria y nunca bajo una carga suspendida.`);btn($('bn'),'Repetir');showQ(false);openPanel()}
+function reset(){S.found.clear();S.err=0;H.forEach(h=>{restore(h);FX[h.id](false);sign(h.el,false);pulse(h.el)});ui();intro()}
 function next(){
   if(S.state==='intro'){closePanel();return}
-  if(S.state==='fb'){if(!S.ok){ask(S.cur);return}closePanel();if(S.found.size===H.length)setTimeout(end,350);return}
+  if(S.state==='fb'){if(!S.ok){restore(H[S.cur]);ask(S.cur);return}closePanel();if(S.found.size===H.length)setTimeout(end,350);return}
   if(S.state==='end')reset();
 }
 function pulse(el){el.setAttribute('animation','property: scale; from: 1 1 1; to: 1.18 1.18 1.18; dir: alternate; loop: true; dur: 650; easing: easeInOutSine')}
 function onMarker(i){
   if(S.place){S.pi=i;ui();return}
-  if(S.found.has(i))return;ask(i);
+  if(S.state==='falling'||S.found.has(i))return;ask(i);
 }
 
 /* ---------- modo video 360° ---------- */
@@ -273,14 +351,14 @@ function loadVideo(file){
   const v=$('vid');if(S.url)URL.revokeObjectURL(S.url);S.url=URL.createObjectURL(file);v.src=S.url;v.play().catch(()=>{});
   let vs=$('vs');
   if(!vs){vs=document.createElement('a-videosphere');vs.id='vs';vs.setAttribute('radius','12');vs.setAttribute('position','0 1.6 0');vs.addEventListener('click',onSphere);$('scene').appendChild(vs)}
-  vs.setAttribute('src','#vid');vs.setAttribute('visible',true);
-  $('world').setAttribute('visible',false);$('rig').setAttribute('position','0 0 0');$('cam').setAttribute('position','0 1.6 0');$('cam').setAttribute('wasd-controls','enabled',false);
+  vs.setAttribute('src','#vid');vs.setAttribute('visible',true);window.MOVE_LOCK=true;
+  $('world').setAttribute('visible',false);$('rig').setAttribute('position','0 0 0');$('rig').setAttribute('rotation','0 0 0');$('cam').setAttribute('position','0 1.6 0');$('cam').setAttribute('wasd-controls','enabled',false);
   H.forEach((h,i)=>{if(!h.vp){const a=(i-(H.length-1)/2)*38*Math.PI/180;h.vp=[+(Math.sin(a)*6).toFixed(2),1.6,+(-Math.cos(a)*6).toFixed(2)]}h.el.setAttribute('position',h.vp.join(' '))});
   S.mode='video';$('play').textContent='Pausar video';ui();
 }
 function back3d(){
-  $('vid').pause();const vs=$('vs');if(vs){vs.setAttribute('visible',false);vs.classList.remove('clickable')}
-  $('world').setAttribute('visible',true);$('rig').setAttribute('position','0 0 3');$('cam').setAttribute('wasd-controls','enabled',true);
+  $('vid').pause();const vs=$('vs');if(vs){vs.setAttribute('visible',false);vs.classList.remove('clickable')}window.MOVE_LOCK=false;
+  $('world').setAttribute('visible',true);$('rig').setAttribute('position','0 0 4');$('cam').setAttribute('wasd-controls','enabled',true);
   H.forEach(h=>h.el.setAttribute('position',h.p.join(' ')));S.mode='3d';S.place=false;$('out').hidden=true;ui();
 }
 function onSphere(e){
